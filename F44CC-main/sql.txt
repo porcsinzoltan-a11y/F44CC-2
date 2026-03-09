@@ -1,0 +1,426 @@
+/* =========================================================
+   DIÁKOK DB – TELJES MSSQL ADATBÁZIS + MINTAADAT (>= 30 diák)
+   - Táblák létrehozása
+   - Indexek
+   - Feltöltés: tanárok, szakok, osztályok, tantárgyak, diákok (30),
+               jegyek (30*8 = 240), versenyek, versenyrészvételek
+   ========================================================= */
+
+-- Adatbázis létrehozása
+IF DB_ID('DiakokDB') IS NULL
+    CREATE DATABASE DiakokDB;
+GO
+
+-- Használjuk az adatbázist
+USE DiakokDB;
+GO
+
+------------------------------------------------------------
+-- 0) TAKARÍTÁS (ha újra futtatod)
+------------------------------------------------------------
+IF OBJECT_ID('dbo.StudentCompetition', 'U') IS NOT NULL DROP TABLE dbo.StudentCompetition;
+IF OBJECT_ID('dbo.Grade', 'U') IS NOT NULL DROP TABLE dbo.Grade;
+IF OBJECT_ID('dbo.Student', 'U') IS NOT NULL DROP TABLE dbo.Student;
+IF OBJECT_ID('dbo.Competition', 'U') IS NOT NULL DROP TABLE dbo.Competition;
+IF OBJECT_ID('dbo.Subject', 'U') IS NOT NULL DROP TABLE dbo.Subject;
+IF OBJECT_ID('dbo.Class', 'U') IS NOT NULL DROP TABLE dbo.Class;
+IF OBJECT_ID('dbo.Major', 'U') IS NOT NULL DROP TABLE dbo.Major;
+IF OBJECT_ID('dbo.Teacher', 'U') IS NOT NULL DROP TABLE dbo.Teacher;
+GO
+
+------------------------------------------------------------
+-- 1) TÁBLÁK
+------------------------------------------------------------
+
+-- 1) Tanárok
+CREATE TABLE dbo.Teacher (
+    TeacherId       INT IDENTITY(1,1) PRIMARY KEY,
+    FullName        NVARCHAR(100) NOT NULL,
+    Email           NVARCHAR(120) NULL,
+    Phone           NVARCHAR(30)  NULL
+);
+GO
+
+-- 2) Szakok
+CREATE TABLE dbo.Major (
+    MajorId         INT IDENTITY(1,1) PRIMARY KEY,
+    MajorName       NVARCHAR(100) NOT NULL UNIQUE
+);
+GO
+
+-- 3) Osztályok
+CREATE TABLE dbo.Class (
+    ClassId         INT IDENTITY(1,1) PRIMARY KEY,
+    ClassName       NVARCHAR(10) NOT NULL UNIQUE,  -- pl. 11A
+    SchoolYear      NVARCHAR(9)  NULL,             -- pl. 2025/2026
+    HomeroomTeacherId INT NULL,
+    CONSTRAINT FK_Class_Teacher
+        FOREIGN KEY (HomeroomTeacherId) REFERENCES dbo.Teacher(TeacherId)
+);
+GO
+
+-- 4) Diákok
+CREATE TABLE dbo.Student (
+    StudentId       INT IDENTITY(1,1) PRIMARY KEY,
+    FullName        NVARCHAR(100) NOT NULL,
+    BirthDate       DATE NULL,
+    MotherName      NVARCHAR(100) NULL,
+
+    ClassId         INT NOT NULL,
+    MajorId         INT NULL,
+
+    PhotoUrl        NVARCHAR(300) NULL,   -- kép URL / útvonal
+    Email           NVARCHAR(120) NULL,
+    Phone           NVARCHAR(30)  NULL,
+
+    IsActive        BIT NOT NULL CONSTRAINT DF_Student_IsActive DEFAULT(1),
+    CreatedAt       DATETIME2 NOT NULL CONSTRAINT DF_Student_CreatedAt DEFAULT(SYSDATETIME()),
+
+    CONSTRAINT FK_Student_Class FOREIGN KEY (ClassId) REFERENCES dbo.Class(ClassId),
+    CONSTRAINT FK_Student_Major FOREIGN KEY (MajorId) REFERENCES dbo.Major(MajorId)
+);
+GO
+
+-- 5) Tantárgyak
+CREATE TABLE dbo.Subject (
+    SubjectId       INT IDENTITY(1,1) PRIMARY KEY,
+    SubjectName     NVARCHAR(100) NOT NULL UNIQUE
+);
+GO
+
+-- 6) Jegyek
+CREATE TABLE dbo.Grade (
+    GradeId         INT IDENTITY(1,1) PRIMARY KEY,
+    StudentId       INT NOT NULL,
+    SubjectId       INT NOT NULL,
+    GradeValue      TINYINT NOT NULL,           -- 1..5
+    GradeDate       DATE NOT NULL,
+    Note            NVARCHAR(200) NULL,         -- pl. "témazáró", "felelés"
+
+    CONSTRAINT FK_Grade_Student FOREIGN KEY (StudentId) REFERENCES dbo.Student(StudentId),
+    CONSTRAINT FK_Grade_Subject FOREIGN KEY (SubjectId) REFERENCES dbo.Subject(SubjectId),
+    CONSTRAINT CK_Grade_Value CHECK (GradeValue BETWEEN 1 AND 5)
+);
+GO
+
+-- 7) Versenyek
+CREATE TABLE dbo.Competition (
+    CompetitionId   INT IDENTITY(1,1) PRIMARY KEY,
+    CompetitionName NVARCHAR(150) NOT NULL,
+    Organizer       NVARCHAR(150) NULL
+);
+GO
+
+-- 8) Diák részvétele versenyen
+CREATE TABLE dbo.StudentCompetition (
+    StudentCompetitionId INT IDENTITY(1,1) PRIMARY KEY,
+    StudentId       INT NOT NULL,
+    CompetitionId   INT NOT NULL,
+    CompetitionDate DATE NULL,
+    ResultNote      NVARCHAR(200) NULL,
+
+    CONSTRAINT FK_StudentCompetition_Student
+        FOREIGN KEY (StudentId) REFERENCES dbo.Student(StudentId),
+    CONSTRAINT FK_StudentCompetition_Competition
+        FOREIGN KEY (CompetitionId) REFERENCES dbo.Competition(CompetitionId),
+
+    CONSTRAINT UQ_StudentCompetition UNIQUE (StudentId, CompetitionId, CompetitionDate)
+);
+GO
+
+------------------------------------------------------------
+-- 2) INDEXEK
+------------------------------------------------------------
+CREATE INDEX IX_Student_ClassId ON dbo.Student(ClassId);
+CREATE INDEX IX_Student_FullName ON dbo.Student(FullName);
+CREATE INDEX IX_Grade_Student_Subject_Date ON dbo.Grade(StudentId, SubjectId, GradeDate);
+CREATE INDEX IX_StudentCompetition_StudentId ON dbo.StudentCompetition(StudentId);
+GO
+
+------------------------------------------------------------
+-- 3) ALAPADATOK FELTÖLTÉSE
+------------------------------------------------------------
+
+-- Tanárok
+INSERT INTO dbo.Teacher (FullName, Email, Phone) VALUES
+(N'Kovács Zoltán',  N'zoltan.kovacs@iskola.hu',  N'+36 30 111 2233'),
+(N'Szabó Andrea',   N'andrea.szabo@iskola.hu',   N'+36 20 222 3344'),
+(N'Tóth Gábor',     N'gabor.toth@iskola.hu',     N'+36 70 333 4455'),
+(N'Varga Eszter',   N'eszter.varga@iskola.hu',   N'+36 30 444 5566'),
+(N'Nagy László',    N'laszlo.nagy@iskola.hu',    N'+36 20 555 6677');
+GO
+
+-- Szakok
+INSERT INTO dbo.Major (MajorName) VALUES
+(N'Gazdaságinformatika'),
+(N'Szoftverfejlesztő'),
+(N'Rendszerüzemeltető'),
+(N'Webfejlesztő');
+GO
+
+-- Osztályok (2025/2026) + osztályfőnök
+-- TeacherId-k: 1..5
+INSERT INTO dbo.Class (ClassName, SchoolYear, HomeroomTeacherId) VALUES
+(N'11A', N'2025/2026', 2),
+(N'11B', N'2025/2026', 3),
+(N'12A', N'2025/2026', 1);
+GO
+
+-- Tantárgyak
+INSERT INTO dbo.Subject (SubjectName) VALUES
+(N'Matematika'),
+(N'Magyar nyelv és irodalom'),
+(N'Angol nyelv'),
+(N'Informatika'),
+(N'Programozás'),
+(N'Adatbázis-kezelés'),
+(N'Hálózatok'),
+(N'Történelem');
+GO
+
+-- Versenyek
+INSERT INTO dbo.Competition (CompetitionName, Organizer) VALUES
+(N'Országos Programozói Verseny', N'Neumann Alapítvány'),
+(N'Matek OKTV',                   N'OKTV'),
+(N'Angol Nyelvi Verseny',         N'Nyelviskola Szövetség'),
+(N'Robotika Kihívás',             N'TechEdu'),
+(N'Hálózati Bajnokság',           N'Cisco Akadémia');
+GO
+
+------------------------------------------------------------
+-- 4) 30 DIÁK FELVÉTELE
+------------------------------------------------------------
+-- ClassId: 1=11A, 2=11B, 3=12A
+-- MajorId: 1..4
+
+INSERT INTO dbo.Student
+(FullName, BirthDate, MotherName, ClassId, MajorId, PhotoUrl, Email, Phone)
+VALUES
+(N'Kiss Ádám',          '2008-03-14', N'Kissné Horváth Júlia',     1, 4, N'https://api.dicebear.com/7.x/adventurer/svg?seed=KissAdam',          N'kiss.adam@diak.hu',          N'+36 30 900 0001'),
+(N'Nagy Lili',          '2008-11-02', N'Nagyné Tóth Anikó',        1, 1, N'https://api.dicebear.com/7.x/adventurer/svg?seed=NagyLili',          N'nagy.lili@diak.hu',          N'+36 30 900 0002'),
+(N'Szabó Bence',        '2008-06-21', N'Szabóné Varga Mária',      1, 2, N'https://api.dicebear.com/7.x/adventurer/svg?seed=SzaboBence',        N'szabo.bence@diak.hu',        N'+36 30 900 0003'),
+(N'Tóth Anna',          '2008-01-09', N'Tóthné Kiss Ildikó',       1, 4, N'https://api.dicebear.com/7.x/adventurer/svg?seed=TothAnna',          N'toth.anna@diak.hu',          N'+36 30 900 0004'),
+(N'Varga Marcell',      '2008-08-30', N'Vargáné Molnár Éva',       1, 3, N'https://api.dicebear.com/7.x/adventurer/svg?seed=VargaMarcell',      N'varga.marcell@diak.hu',      N'+36 30 900 0005'),
+(N'Horváth Dóra',       '2008-12-17', N'Horváthné Szabó Katalin',  1, 1, N'https://api.dicebear.com/7.x/adventurer/svg?seed=HorvathDora',       N'horvath.dora@diak.hu',       N'+36 30 900 0006'),
+(N'Molnár Levente',     '2008-05-05', N'Molnárné Fekete Tímea',    1, 2, N'https://api.dicebear.com/7.x/adventurer/svg?seed=MolnarLevente',     N'molnar.levente@diak.hu',     N'+36 30 900 0007'),
+(N'Fekete Zsófia',      '2008-09-12', N'Feketéné Nagy Bernadett',  1, 4, N'https://api.dicebear.com/7.x/adventurer/svg?seed=FeketeZsofia',      N'fekete.zsofia@diak.hu',      N'+36 30 900 0008'),
+(N'Kovács Máté',        '2008-02-28', N'Kovácsné Balogh Erika',    1, 3, N'https://api.dicebear.com/7.x/adventurer/svg?seed=KovacsMate',        N'kovacs.mate@diak.hu',        N'+36 30 900 0009'),
+(N'Balogh Petra',       '2008-07-19', N'BaloghnÉ Papp Renáta',     1, 1, N'https://api.dicebear.com/7.x/adventurer/svg?seed=BaloghPetra',       N'balogh.petra@diak.hu',       N'+36 30 900 0010'),
+
+(N'Papp Noel',          '2008-04-10', N'Pappné Kiss Zsuzsanna',    2, 2, N'https://api.dicebear.com/7.x/adventurer/svg?seed=PappNoel',          N'papp.noel@diak.hu',          N'+36 20 900 0011'),
+(N'Lakatos Fanni',      '2008-10-23', N'Lakatosné Tóth Éva',       2, 4, N'https://api.dicebear.com/7.x/adventurer/svg?seed=LakatosFanni',      N'lakatos.fanni@diak.hu',      N'+36 20 900 0012'),
+(N'Simon Zente',        '2008-01-31', N'Simonné Varga Szilvia',    2, 3, N'https://api.dicebear.com/7.x/adventurer/svg?seed=SimonZente',        N'simon.zente@diak.hu',        N'+36 20 900 0013'),
+(N'Gál Kitti',          '2008-06-08', N'Gálné Horváth Tímea',      2, 1, N'https://api.dicebear.com/7.x/adventurer/svg?seed=GalKitti',          N'gal.kitti@diak.hu',          N'+36 20 900 0014'),
+(N'Juhász Patrik',      '2008-03-26', N'Juhászné Molnár Rita',     2, 2, N'https://api.dicebear.com/7.x/adventurer/svg?seed=JuhaszPatrik',      N'juhasz.patrik@diak.hu',      N'+36 20 900 0015'),
+(N'Kerekes Nóra',       '2008-09-04', N'Kerekesné Nagy Eszter',    2, 4, N'https://api.dicebear.com/7.x/adventurer/svg?seed=KerekesNora',       N'kerekes.nora@diak.hu',       N'+36 20 900 0016'),
+(N'Biró Hunor',         '2008-12-01', N'Biróné Szabó Ágnes',       2, 3, N'https://api.dicebear.com/7.x/adventurer/svg?seed=BiroHunor',         N'biro.hunor@diak.hu',         N'+36 20 900 0017'),
+(N'Oláh Zsombor',       '2008-05-16', N'Oláhné Kovács Barbara',    2, 2, N'https://api.dicebear.com/7.x/adventurer/svg?seed=OlahZsombor',       N'olah.zsombor@diak.hu',       N'+36 20 900 0018'),
+(N'Szalai Emese',       '2008-02-14', N'Szalainé Tóth Judit',      2, 1, N'https://api.dicebear.com/7.x/adventurer/svg?seed=SzalaiEmese',       N'szalai.emese@diak.hu',       N'+36 20 900 0019'),
+(N'Barta Gergő',        '2008-08-07', N'Bartáné Varga Adrienn',    2, 3, N'https://api.dicebear.com/7.x/adventurer/svg?seed=BartaGergo',        N'barta.gergo@diak.hu',        N'+36 20 900 0020'),
+
+(N'Sipos Zsófi',        '2007-11-11', N'Siposné Fekete Erika',     3, 1, N'https://api.dicebear.com/7.x/adventurer/svg?seed=SiposZsofi',        N'sipos.zsofi@diak.hu',        N'+36 70 900 0021'),
+(N'Kádár Áron',         '2007-04-02', N'Kádárné Nagy Ibolya',      3, 2, N'https://api.dicebear.com/7.x/adventurer/svg?seed=KadarAron',         N'kadar.aron@diak.hu',         N'+36 70 900 0022'),
+(N'Veres Míra',         '2007-09-27', N'Veresné Kiss Gabriella',   3, 4, N'https://api.dicebear.com/7.x/adventurer/svg?seed=VeresMira',         N'veres.mira@diak.hu',         N'+36 70 900 0023'),
+(N'Dobos Ákos',         '2007-01-20', N'Dobosné Tóth Nóra',        3, 3, N'https://api.dicebear.com/7.x/adventurer/svg?seed=DobosAkos',         N'dobos.akos@diak.hu',         N'+36 70 900 0024'),
+(N'Fodor Luca',         '2007-06-15', N'Fodorné Horváth Réka',     3, 1, N'https://api.dicebear.com/7.x/adventurer/svg?seed=FodorLuca',         N'fodor.luca@diak.hu',         N'+36 70 900 0025'),
+(N'Kelemen Márk',       '2007-03-09', N'Kelemenné Varga Mónika',   3, 2, N'https://api.dicebear.com/7.x/adventurer/svg?seed=KelemenMark',       N'kelemen.mark@diak.hu',       N'+36 70 900 0026'),
+(N'Csontos Noémi',      '2007-10-06', N'Csontosné Molnár Ilona',   3, 4, N'https://api.dicebear.com/7.x/adventurer/svg?seed=CsontosNoemi',      N'csontos.noemi@diak.hu',      N'+36 70 900 0027'),
+(N'Bodnár Milán',       '2007-02-25', N'Bodnárné Szabó Rózsa',     3, 3, N'https://api.dicebear.com/7.x/adventurer/svg?seed=BodnarMilan',       N'bodnar.milan@diak.hu',       N'+36 70 900 0028'),
+(N'Kiss Nóra',          '2007-08-18', N'Kissné Balogh Noémi',      3, 1, N'https://api.dicebear.com/7.x/adventurer/svg?seed=KissNora',          N'kiss.nora@diak.hu',          N'+36 70 900 0029'),
+(N'Mészáros Bálint',    '2007-12-29', N'Mészárosné Papp Katalin',  3, 2, N'https://api.dicebear.com/7.x/adventurer/svg?seed=MeszarosBalint',    N'meszaros.balint@diak.hu',    N'+36 70 900 0030');
+GO
+------------------------------------------------------------
+-- 5) JEGYEK FELTÖLTÉSE (240 rekord)
+------------------------------------------------------------
+/*
+SubjectId-k:
+1 Matematika
+2 Magyar
+3 Angol
+4 Informatika
+5 Programozás
+6 Adatbázis-kezelés
+7 Hálózatok
+8 Történelem
+
+Minden diák kap 8 jegyet: 1-et minden tantárgyból (különböző dátumokkal).
+*/
+
+-- StudentId 1..30, SubjectId 1..8
+INSERT INTO dbo.Grade (StudentId, SubjectId, GradeValue, GradeDate, Note) VALUES
+-- 1
+(1,1,4,'2025-09-17',N'témazáró'),(1,2,3,'2025-09-19',N'felelés'),(1,3,4,'2025-09-23',N'dolgozat'),(1,4,5,'2025-09-25',N'projekt'),
+(1,5,4,'2025-10-02',N'gyakorló'),(1,6,5,'2025-10-07',N'ZH'),(1,7,3,'2025-10-10',N'kiselőadás'),(1,8,4,'2025-10-15',N'dolgozat'),
+-- 2
+(2,1,5,'2025-09-17',N'témazáró'),(2,2,4,'2025-09-19',N'felelés'),(2,3,5,'2025-09-23',N'dolgozat'),(2,4,4,'2025-09-25',N'projekt'),
+(2,5,5,'2025-10-02',N'gyakorló'),(2,6,4,'2025-10-07',N'ZH'),(2,7,3,'2025-10-10',N'kiselőadás'),(2,8,4,'2025-10-15',N'dolgozat'),
+-- 3
+(3,1,3,'2025-09-17',N'témazáró'),(3,2,3,'2025-09-19',N'felelés'),(3,3,4,'2025-09-23',N'dolgozat'),(3,4,4,'2025-09-25',N'projekt'),
+(3,5,4,'2025-10-02',N'gyakorló'),(3,6,3,'2025-10-07',N'ZH'),(3,7,2,'2025-10-10',N'kiselőadás'),(3,8,3,'2025-10-15',N'dolgozat'),
+-- 4
+(4,1,4,'2025-09-17',N'témazáró'),(4,2,5,'2025-09-19',N'felelés'),(4,3,4,'2025-09-23',N'dolgozat'),(4,4,5,'2025-09-25',N'projekt'),
+(4,5,5,'2025-10-02',N'gyakorló'),(4,6,4,'2025-10-07',N'ZH'),(4,7,4,'2025-10-10',N'kiselőadás'),(4,8,4,'2025-10-15',N'dolgozat'),
+-- 5
+(5,1,2,'2025-09-17',N'témazáró'),(5,2,3,'2025-09-19',N'felelés'),(5,3,3,'2025-09-23',N'dolgozat'),(5,4,4,'2025-09-25',N'projekt'),
+(5,5,3,'2025-10-02',N'gyakorló'),(5,6,2,'2025-10-07',N'ZH'),(5,7,3,'2025-10-10',N'kiselőadás'),(5,8,2,'2025-10-15',N'dolgozat'),
+-- 6
+(6,1,4,'2025-09-17',N'témazáró'),(6,2,4,'2025-09-19',N'felelés'),(6,3,3,'2025-09-23',N'dolgozat'),(6,4,5,'2025-09-25',N'projekt'),
+(6,5,4,'2025-10-02',N'gyakorló'),(6,6,5,'2025-10-07',N'ZH'),(6,7,4,'2025-10-10',N'kiselőadás'),(6,8,3,'2025-10-15',N'dolgozat'),
+-- 7
+(7,1,3,'2025-09-17',N'témazáró'),(7,2,2,'2025-09-19',N'felelés'),(7,3,3,'2025-09-23',N'dolgozat'),(7,4,4,'2025-09-25',N'projekt'),
+(7,5,4,'2025-10-02',N'gyakorló'),(7,6,3,'2025-10-07',N'ZH'),(7,7,3,'2025-10-10',N'kiselőadás'),(7,8,2,'2025-10-15',N'dolgozat'),
+-- 8
+(8,1,5,'2025-09-17',N'témazáró'),(8,2,4,'2025-09-19',N'felelés'),(8,3,4,'2025-09-23',N'dolgozat'),(8,4,5,'2025-09-25',N'projekt'),
+(8,5,5,'2025-10-02',N'gyakorló'),(8,6,4,'2025-10-07',N'ZH'),(8,7,4,'2025-10-10',N'kiselőadás'),(8,8,4,'2025-10-15',N'dolgozat'),
+-- 9
+(9,1,2,'2025-09-17',N'témazáró'),(9,2,3,'2025-09-19',N'felelés'),(9,3,4,'2025-09-23',N'dolgozat'),(9,4,3,'2025-09-25',N'projekt'),
+(9,5,3,'2025-10-02',N'gyakorló'),(9,6,2,'2025-10-07',N'ZH'),(9,7,2,'2025-10-10',N'kiselőadás'),(9,8,3,'2025-10-15',N'dolgozat'),
+-- 10
+(10,1,4,'2025-09-17',N'témazáró'),(10,2,4,'2025-09-19',N'felelés'),(10,3,5,'2025-09-23',N'dolgozat'),(10,4,4,'2025-09-25',N'projekt'),
+(10,5,4,'2025-10-02',N'gyakorló'),(10,6,3,'2025-10-07',N'ZH'),(10,7,4,'2025-10-10',N'kiselőadás'),(10,8,4,'2025-10-15',N'dolgozat'),
+
+-- 11
+(11,1,3,'2025-09-18',N'témazáró'),(11,2,3,'2025-09-20',N'felelés'),(11,3,4,'2025-09-24',N'dolgozat'),(11,4,4,'2025-09-26',N'projekt'),
+(11,5,5,'2025-10-03',N'gyakorló'),(11,6,4,'2025-10-08',N'ZH'),(11,7,3,'2025-10-11',N'kiselőadás'),(11,8,3,'2025-10-16',N'dolgozat'),
+-- 12
+(12,1,5,'2025-09-18',N'témazáró'),(12,2,4,'2025-09-20',N'felelés'),(12,3,3,'2025-09-24',N'dolgozat'),(12,4,4,'2025-09-26',N'projekt'),
+(12,5,4,'2025-10-03',N'gyakorló'),(12,6,3,'2025-10-08',N'ZH'),(12,7,4,'2025-10-11',N'kiselőadás'),(12,8,5,'2025-10-16',N'dolgozat'),
+-- 13
+(13,1,2,'2025-09-18',N'témazáró'),(13,2,2,'2025-09-20',N'felelés'),(13,3,3,'2025-09-24',N'dolgozat'),(13,4,4,'2025-09-26',N'projekt'),
+(13,5,3,'2025-10-03',N'gyakorló'),(13,6,2,'2025-10-08',N'ZH'),(13,7,4,'2025-10-11',N'kiselőadás'),(13,8,3,'2025-10-16',N'dolgozat'),
+-- 14
+(14,1,4,'2025-09-18',N'témazáró'),(14,2,5,'2025-09-20',N'felelés'),(14,3,4,'2025-09-24',N'dolgozat'),(14,4,5,'2025-09-26',N'projekt'),
+(14,5,4,'2025-10-03',N'gyakorló'),(14,6,4,'2025-10-08',N'ZH'),(14,7,5,'2025-10-11',N'kiselőadás'),(14,8,4,'2025-10-16',N'dolgozat'),
+-- 15
+(15,1,3,'2025-09-18',N'témazáró'),(15,2,3,'2025-09-20',N'felelés'),(15,3,5,'2025-09-24',N'dolgozat'),(15,4,4,'2025-09-26',N'projekt'),
+(15,5,4,'2025-10-03',N'gyakorló'),(15,6,4,'2025-10-08',N'ZH'),(15,7,3,'2025-10-11',N'kiselőadás'),(15,8,3,'2025-10-16',N'dolgozat'),
+-- 16
+(16,1,5,'2025-09-18',N'témazáró'),(16,2,4,'2025-09-20',N'felelés'),(16,3,4,'2025-09-24',N'dolgozat'),(16,4,5,'2025-09-26',N'projekt'),
+(16,5,5,'2025-10-03',N'gyakorló'),(16,6,5,'2025-10-08',N'ZH'),(16,7,4,'2025-10-11',N'kiselőadás'),(16,8,4,'2025-10-16',N'dolgozat'),
+-- 17
+(17,1,2,'2025-09-18',N'témazáró'),(17,2,3,'2025-09-20',N'felelés'),(17,3,2,'2025-09-24',N'dolgozat'),(17,4,4,'2025-09-26',N'projekt'),
+(17,5,3,'2025-10-03',N'gyakorló'),(17,6,2,'2025-10-08',N'ZH'),(17,7,3,'2025-10-11',N'kiselőadás'),(17,8,3,'2025-10-16',N'dolgozat'),
+-- 18
+(18,1,4,'2025-09-18',N'témazáró'),(18,2,4,'2025-09-20',N'felelés'),(18,3,4,'2025-09-24',N'dolgozat'),(18,4,4,'2025-09-26',N'projekt'),
+(18,5,5,'2025-10-03',N'gyakorló'),(18,6,4,'2025-10-08',N'ZH'),(18,7,4,'2025-10-11',N'kiselőadás'),(18,8,4,'2025-10-16',N'dolgozat'),
+-- 19
+(19,1,3,'2025-09-18',N'témazáró'),(19,2,5,'2025-09-20',N'felelés'),(19,3,4,'2025-09-24',N'dolgozat'),(19,4,4,'2025-09-26',N'projekt'),
+(19,5,3,'2025-10-03',N'gyakorló'),(19,6,3,'2025-10-08',N'ZH'),(19,7,3,'2025-10-11',N'kiselőadás'),(19,8,5,'2025-10-16',N'dolgozat'),
+-- 20
+(20,1,4,'2025-09-18',N'témazáró'),(20,2,3,'2025-09-20',N'felelés'),(20,3,3,'2025-09-24',N'dolgozat'),(20,4,5,'2025-09-26',N'projekt'),
+(20,5,4,'2025-10-03',N'gyakorló'),(20,6,4,'2025-10-08',N'ZH'),(20,7,4,'2025-10-11',N'kiselőadás'),(20,8,3,'2025-10-16',N'dolgozat'),
+
+-- 21
+(21,1,5,'2025-09-16',N'témazáró'),(21,2,4,'2025-09-18',N'felelés'),(21,3,5,'2025-09-22',N'dolgozat'),(21,4,4,'2025-09-24',N'projekt'),
+(21,5,4,'2025-10-01',N'gyakorló'),(21,6,5,'2025-10-06',N'ZH'),(21,7,4,'2025-10-09',N'kiselőadás'),(21,8,4,'2025-10-14',N'dolgozat'),
+-- 22
+(22,1,4,'2025-09-16',N'témazáró'),(22,2,3,'2025-09-18',N'felelés'),(22,3,4,'2025-09-22',N'dolgozat'),(22,4,5,'2025-09-24',N'projekt'),
+(22,5,5,'2025-10-01',N'gyakorló'),(22,6,4,'2025-10-06',N'ZH'),(22,7,5,'2025-10-09',N'kiselőadás'),(22,8,3,'2025-10-14',N'dolgozat'),
+-- 23
+(23,1,3,'2025-09-16',N'témazáró'),(23,2,4,'2025-09-18',N'felelés'),(23,3,3,'2025-09-22',N'dolgozat'),(23,4,4,'2025-09-24',N'projekt'),
+(23,5,4,'2025-10-01',N'gyakorló'),(23,6,3,'2025-10-06',N'ZH'),(23,7,3,'2025-10-09',N'kiselőadás'),(23,8,4,'2025-10-14',N'dolgozat'),
+-- 24
+(24,1,2,'2025-09-16',N'témazáró'),(24,2,2,'2025-09-18',N'felelés'),(24,3,3,'2025-09-22',N'dolgozat'),(24,4,4,'2025-09-24',N'projekt'),
+(24,5,3,'2025-10-01',N'gyakorló'),(24,6,2,'2025-10-06',N'ZH'),(24,7,2,'2025-10-09',N'kiselőadás'),(24,8,3,'2025-10-14',N'dolgozat'),
+-- 25
+(25,1,5,'2025-09-16',N'témazáró'),(25,2,4,'2025-09-18',N'felelés'),(25,3,4,'2025-09-22',N'dolgozat'),(25,4,5,'2025-09-24',N'projekt'),
+(25,5,5,'2025-10-01',N'gyakorló'),(25,6,4,'2025-10-06',N'ZH'),(25,7,4,'2025-10-09',N'kiselőadás'),(25,8,4,'2025-10-14',N'dolgozat'),
+-- 26
+(26,1,4,'2025-09-16',N'témazáró'),(26,2,3,'2025-09-18',N'felelés'),(26,3,4,'2025-09-22',N'dolgozat'),(26,4,4,'2025-09-24',N'projekt'),
+(26,5,5,'2025-10-01',N'gyakorló'),(26,6,4,'2025-10-06',N'ZH'),(26,7,4,'2025-10-09',N'kiselőadás'),(26,8,3,'2025-10-14',N'dolgozat'),
+-- 27
+(27,1,3,'2025-09-16',N'témazáró'),(27,2,5,'2025-09-18',N'felelés'),(27,3,4,'2025-09-22',N'dolgozat'),(27,4,5,'2025-09-24',N'projekt'),
+(27,5,4,'2025-10-01',N'gyakorló'),(27,6,4,'2025-10-06',N'ZH'),(27,7,4,'2025-10-09',N'kiselőadás'),(27,8,5,'2025-10-14',N'dolgozat'),
+-- 28
+(28,1,2,'2025-09-16',N'témazáró'),(28,2,3,'2025-09-18',N'felelés'),(28,3,2,'2025-09-22',N'dolgozat'),(28,4,4,'2025-09-24',N'projekt'),
+(28,5,3,'2025-10-01',N'gyakorló'),(28,6,2,'2025-10-06',N'ZH'),(28,7,3,'2025-10-09',N'kiselőadás'),(28,8,2,'2025-10-14',N'dolgozat'),
+-- 29
+(29,1,4,'2025-09-16',N'témazáró'),(29,2,4,'2025-09-18',N'felelés'),(29,3,5,'2025-09-22',N'dolgozat'),(29,4,4,'2025-09-24',N'projekt'),
+(29,5,4,'2025-10-01',N'gyakorló'),(29,6,3,'2025-10-06',N'ZH'),(29,7,4,'2025-10-09',N'kiselőadás'),(29,8,4,'2025-10-14',N'dolgozat'),
+-- 30
+(30,1,5,'2025-09-16',N'témazáró'),(30,2,3,'2025-09-18',N'felelés'),(30,3,4,'2025-09-22',N'dolgozat'),(30,4,5,'2025-09-24',N'projekt'),
+(30,5,5,'2025-10-01',N'gyakorló'),(30,6,4,'2025-10-06',N'ZH'),(30,7,4,'2025-10-09',N'kiselőadás'),(30,8,3,'2025-10-14',N'dolgozat');
+GO
+
+------------------------------------------------------------
+-- 6) VERSENY RÉSZVÉTELEK (minta)
+------------------------------------------------------------
+-- CompetitionId: 1..5
+INSERT INTO dbo.StudentCompetition (StudentId, CompetitionId, CompetitionDate, ResultNote) VALUES
+(2, 1, '2025-11-08', N'2. hely'),
+(4, 1, '2025-11-08', N'döntőbe jutott'),
+(8, 4, '2025-12-03', N'csapatverseny'),
+(10,3, '2025-10-28', N'középdöntő'),
+(12,5, '2025-11-19', N'részvétel'),
+(14,2, '2025-12-12', N'iskolai forduló: továbbjutott'),
+(16,1, '2025-11-08', N'3. hely'),
+(19,3, '2025-10-28', N'1. hely'),
+(21,2, '2025-12-12', N'középdöntő'),
+(27,4, '2025-12-03', N'legjobb robot terv díj');
+GO
+
+------------------------------------------------------------
+-- 7) GYORS ELLENŐRZŐ LEKÉRDEZÉSEK
+------------------------------------------------------------
+
+-- 30 diák megvan?
+SELECT COUNT(*) AS StudentsCount FROM dbo.Student;
+
+-- Kártyás lista (a 2. szekcióhoz)
+SELECT
+    s.StudentId, s.FullName, s.PhotoUrl, c.ClassName, m.MajorName
+FROM dbo.Student s
+JOIN dbo.Class c ON c.ClassId = s.ClassId
+LEFT JOIN dbo.Major m ON m.MajorId = s.MajorId
+WHERE s.IsActive = 1
+ORDER BY s.FullName;
+
+-- Részletekhez: diák + osztályfőnök + szak (példa: StudentId=1)
+DECLARE @StudentId INT = 1;
+
+SELECT
+    s.StudentId,
+    s.FullName,
+    s.BirthDate,
+    s.MotherName,
+    s.PhotoUrl,
+    c.ClassName,
+    t.FullName AS HomeroomTeacherName,
+    m.MajorName
+FROM dbo.Student s
+JOIN dbo.Class c ON c.ClassId = s.ClassId
+LEFT JOIN dbo.Teacher t ON t.TeacherId = c.HomeroomTeacherId
+LEFT JOIN dbo.Major m ON m.MajorId = s.MajorId
+WHERE s.StudentId = @StudentId;
+
+-- Tárgyankénti átlagok + összátlag / legjobb / legrosszabb
+;WITH SubjectAverages AS (
+    SELECT
+        g.SubjectId,
+        sub.SubjectName,
+        AVG(CAST(g.GradeValue AS DECIMAL(5,2))) AS AvgGrade
+    FROM dbo.Grade g
+    JOIN dbo.Subject sub ON sub.SubjectId = g.SubjectId
+    WHERE g.StudentId = @StudentId
+    GROUP BY g.SubjectId, sub.SubjectName
+),
+Overall AS (
+    SELECT AVG(AvgGrade) AS OverallAvg FROM SubjectAverages
+)
+SELECT
+    (SELECT OverallAvg FROM Overall) AS OverallAverage,
+    (SELECT TOP 1 SubjectName FROM SubjectAverages ORDER BY AvgGrade DESC) AS BestSubject,
+    (SELECT TOP 1 AvgGrade   FROM SubjectAverages ORDER BY AvgGrade DESC) AS BestSubjectAvg,
+    (SELECT TOP 1 SubjectName FROM SubjectAverages ORDER BY AvgGrade ASC)  AS WorstSubject,
+    (SELECT TOP 1 AvgGrade   FROM SubjectAverages ORDER BY AvgGrade ASC)   AS WorstSubjectAvg;
+
+-- Versenyek listája a diáknál
+SELECT
+    c.CompetitionName,
+    sc.CompetitionDate,
+    sc.ResultNote
+FROM dbo.StudentCompetition sc
+JOIN dbo.Competition c ON c.CompetitionId = sc.CompetitionId
+WHERE sc.StudentId = @StudentId
+ORDER BY sc.CompetitionDate DESC;
+GO
